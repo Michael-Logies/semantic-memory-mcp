@@ -147,6 +147,27 @@ FTS_KEY_WEIGHT = float(os.environ.get("MEMORY_FTS_KEY_WEIGHT", "3.0"))
 RRF_K = int(os.environ.get("MEMORY_RRF_K", "60"))
 FTS_ARM_WEIGHT = float(os.environ.get("MEMORY_FTS_ARM_WEIGHT", "0.85"))
 
+# Corpus-growth knobs, added 17.11.2026 (grid evidence: recall5-eval/grid-1711/).
+# At 1272 notes (vs 449 at tuning time) dense same-topic neighbourhoods
+# (chain/status/ADR notes) let vector+FTS double-hits outvote the exact FTS
+# leader out of the top-k: Runde 3 hybrid R@5 fell 89.2 -> 73.0 % while the
+# index itself stayed complete. Knobs (all MEMORY_*-env-tunable):
+# - RRF_VEC_DEPTH / RRF_FTS_DEPTH: notes per arm fed into the fusion, as a
+#   multiple of k (2.0 = the pre-17.11. k*2 behaviour). Deeper windows let
+#   a target that is weak in one arm accumulate BOTH arms and outrank
+#   single-arm distractors.
+# - FTS_TOP_BONUS: flat RRF-scale bonus for the FTS arm's rank-1 hit
+#   (0.016 ~= one vector-arm rank-1 vote); 0.0 = off. Rank-0 only, by
+#   design: one knob, one effect.
+# Grid 17.11.2026 (Runde 3, 37 queries): 73.0 % baseline -> depth 4/4 alone
+# 78.4 % -> depth 4/4 + bonus 0.008 = 86.5 % (R@3 75.7, Top-1 54.1, MRR
+# 0.656). Bonus 0.016 keeps 86.5 % but sinks Top-1 to 45.9 %; bonus 0.012
+# identical to 0.008 (plateau -> smaller value). Depth 6/6 worse (R@3 73.0,
+# Top-1 51.4). Defaults set to depth 4/4 + bonus 0.008.
+RRF_VEC_DEPTH = float(os.environ.get("MEMORY_RRF_VEC_DEPTH", "4.0"))
+RRF_FTS_DEPTH = float(os.environ.get("MEMORY_RRF_FTS_DEPTH", "4.0"))
+FTS_TOP_BONUS = float(os.environ.get("MEMORY_FTS_TOP_BONUS", "0.008"))
+
 # Query expansion (20.9.2026): everyday-word -> domain-term bridges loaded
 # from synonyms.json. At search time, words matching a bridge append their
 # expansion terms to BOTH the FTS terms and the embedding query text, so
@@ -345,10 +366,6 @@ def _init_db():
                 key,
                 content=notes,
                 content_rowid=id
-            );
-
-            CREATE VIRTUAL TABLE IF NOT EXISTS notes_vec USING vec0(
-                embedding float[384]
             );
 
             CREATE VIRTUAL TABLE IF NOT EXISTS note_chunks USING vec0(
@@ -964,7 +981,7 @@ def memory_search(query: str, k: int = 10, budget_tokens: int = 0) -> list[dict]
                 nid = chunk_to_note.get(r["rowid"])
                 if nid is not None and (nid not in best or r["distance"] < best[nid][0]):
                     best[nid] = (r["distance"], r["rowid"])
-            vec_rows = sorted(best.items(), key=lambda x: x[1][0])[: k * 2]
+            vec_rows = sorted(best.items(), key=lambda x: x[1][0])[: int(k * RRF_VEC_DEPTH)]
 
         # --- FTS5 search ---
         # Quote each whitespace-separated term so FTS5 never interprets
@@ -988,7 +1005,7 @@ def memory_search(query: str, k: int = 10, budget_tokens: int = 0) -> list[dict]
                 ORDER BY rank
                 LIMIT ?
                 """,
-                (FTS_KEY_WEIGHT, " OR ".join(terms), k * 2),
+                (FTS_KEY_WEIGHT, " OR ".join(terms), int(k * RRF_FTS_DEPTH)),
             ).fetchall()
 
     # --- RRF fusion ---
@@ -1001,7 +1018,10 @@ def memory_search(query: str, k: int = 10, budget_tokens: int = 0) -> list[dict]
 
     for rank, row in enumerate(fts_rows):
         note_id = row[0]
-        scores[note_id] = scores.get(note_id, 0.0) + FTS_ARM_WEIGHT / (K + rank + 1)
+        score = FTS_ARM_WEIGHT / (K + rank + 1)
+        if rank == 0:
+            score += FTS_TOP_BONUS
+        scores[note_id] = scores.get(note_id, 0.0) + score
 
     if not scores:
         return []
@@ -1114,7 +1134,6 @@ def memory_delete(note_id: int) -> bool:
             (note_id, row["content"], row["key"]),
         )
         db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
-        db.execute("DELETE FROM notes_vec WHERE rowid = ?", (note_id,))
         db.execute(
             "DELETE FROM note_chunks WHERE rowid IN "
             "(SELECT chunk_rowid FROM note_chunks_map WHERE note_id = ?)",
@@ -1127,17 +1146,34 @@ def memory_delete(note_id: int) -> bool:
 
 @mcp.tool()
 def memory_status() -> dict:
-    """Return database statistics — total notes, vector count, FTS count."""
+    """Return database statistics — total notes, chunk-vector coverage, FTS count.
+
+    vector_entries/chunk_entries report the ACTIVE chunked store (note_chunks):
+    passage vectors, so the count exceeds total_notes. embedded_notes is the
+    number of distinct notes carrying at least one chunk vector — coverage is
+    embedded_notes / total_notes. legacy_fullnote_vectors reported the
+    pre-chunking notes_vec store (August 2026 era); that legacy store was
+    removed on 2026-11-18 (feedback card #470), so it reports 0.
+    """
     with closing(_get_db()) as db:
         total = db.execute("SELECT COUNT(*) AS c FROM notes").fetchone()["c"]
-        vec_count = db.execute("SELECT COUNT(*) AS c FROM notes_vec").fetchone()["c"]
+        legacy_vec = 0
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='notes_vec'"
+        ).fetchone():
+            legacy_vec = db.execute("SELECT COUNT(*) AS c FROM notes_vec").fetchone()["c"]
         chunk_count = db.execute("SELECT COUNT(*) AS c FROM note_chunks").fetchone()["c"]
+        embedded = db.execute(
+            "SELECT COUNT(DISTINCT note_id) AS c FROM note_chunks_map"
+        ).fetchone()["c"]
         fts_count = db.execute("SELECT COUNT(*) AS c FROM notes_fts").fetchone()["c"]
         return {
             "total_notes": total,
-            "vector_entries": vec_count,
+            "embedded_notes": embedded,
+            "vector_entries": chunk_count,
             "chunk_entries": chunk_count,
             "fts_entries": fts_count,
+            "legacy_fullnote_vectors": legacy_vec,
             "db_path": str(DB_PATH),
         }
 

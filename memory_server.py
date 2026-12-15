@@ -838,6 +838,40 @@ def memory_zotero_sync(action: str = "status") -> dict:
 
 
 
+# ---- Notizlängen-Sicherung (Forschungs-Praxis: logies.de/memory-server-research.html) ----
+# Übergroße Notizen verschlechtern die Trefferqualität (Verdrängung) und blähen den
+# Agenten-Kontext auf. Praxis aus der Forschungsreihe: Volltext in einer lokalen
+# Datei archivieren, in der Notiz nur die Kurzversion mit Schlüsselzeile + Verweis.
+_NOTE_SOFT_CHARS = int(os.environ.get("MEMORY_NOTE_SOFT_CHARS", "8000"))
+_NOTE_MAX_CHARS = int(os.environ.get("MEMORY_NOTE_MAX_CHARS", "16000"))
+
+
+def _note_length_violation(content: str) -> dict | None:
+    n = len(content)
+    if n <= _NOTE_MAX_CHARS:
+        return None
+    return {
+        "error": (
+            f"Notiz zu gross: {n:,} Zeichen (Limit {_NOTE_MAX_CHARS:,}, "
+            "konfigurierbar via MEMORY_NOTE_MAX_CHARS). "
+            "Forschungs-Praxis: Volltext in einer lokalen Datei archivieren und nur die "
+            "Kurzversion mit Schlüsselzeile + Datei-Verweis speichern "
+            "(https://www.logies.de/memory-server-research.html). Bei bestehenden Notizen: "
+            "Volltext erst aus der Notiz holen, Kurzversion per memory_update setzen."
+        ),
+        "length": n,
+        "limit": _NOTE_MAX_CHARS,
+    }
+
+
+def _note_soft_warning(n: int) -> str:
+    return (
+        f"Notiz {n:,} Zeichen ueber SOFT-Limit {_NOTE_SOFT_CHARS:,} "
+        "(MEMORY_NOTE_SOFT_CHARS) — empfohlen: Volltext archivieren, Kurzversion + "
+        "Datei-Verweis speichern."
+    )
+
+
 @mcp.tool()
 def memory_store(content: str, tags: str = "", source: str = "") -> dict:
     """
@@ -854,6 +888,9 @@ def memory_store(content: str, tags: str = "", source: str = "") -> dict:
     """
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     key_val = _keyline_of(content)
+    violation = _note_length_violation(content)
+    if violation:
+        return violation
 
     with closing(_get_db()) as db:
         cur = db.execute(
@@ -873,7 +910,10 @@ def memory_store(content: str, tags: str = "", source: str = "") -> dict:
 
         db.commit()
 
-    return {"id": note_id, "content": content, "tags": tags, "source": source, "created_at": now}
+    result = {"id": note_id, "content": content, "tags": tags, "source": source, "created_at": now}
+    if len(content) > _NOTE_SOFT_CHARS:
+        result["warning"] = _note_soft_warning(len(content))
+    return result
 
 
 @mcp.tool()
@@ -892,6 +932,11 @@ def memory_update(note_id: int, content: str | None = None, tags: str | None = N
     source : str, optional
         New origin of this information.
     """
+    if content is not None:
+        violation = _note_length_violation(content)
+        if violation:
+            return violation
+
     with closing(_get_db()) as db:
         row = db.execute(
             "SELECT id, content, tags, source, created_at, key FROM notes WHERE id = ?",
@@ -922,7 +967,10 @@ def memory_update(note_id: int, content: str | None = None, tags: str | None = N
         )
         db.commit()
 
-    return {"id": note_id, "content": new_content, "tags": new_tags, "source": new_source, "created_at": row["created_at"]}
+    result = {"id": note_id, "content": new_content, "tags": new_tags, "source": new_source, "created_at": row["created_at"]}
+    if len(new_content) > _NOTE_SOFT_CHARS:
+        result["warning"] = _note_soft_warning(len(new_content))
+    return result
 
 
 @mcp.tool()

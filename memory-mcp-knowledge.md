@@ -82,6 +82,8 @@ Every comparison or analysis table carries its sources: measurement date, tools/
 
 *Background:* a full-text analysis of our own database (2026-09-19) showed that more than half of all entries (226 of 446) exceeded one embedding chunk — almost exclusively session handoffs and protocols, hardly any rules. Precisely this long tail degraded the ranking of the actual rule entries.
 
+*Since v1.0.9 the server enforces this:* `memory_store`/`memory_update` soft-warn above 8,000 characters (`MEMORY_NOTE_SOFT_CHARS`) and hard-reject above 16,000 (`MEMORY_NOTE_MAX_CHARS`, both env-tunable) with a split recipe in the error payload — the R14/R15 discipline as a guardrail, not advice.
+
 ### R15 — Long knowledge lives in a file; the memory holds the pointer
 
 Session handoffs, detailed protocols and document texts belong in a Markdown file. The memory holds only the **short version (≤ ~600 characters) plus the file path**. When a hit is retrieved, the session loads the file on demand — the memory stays an index, not a warehouse.
@@ -152,6 +154,7 @@ This section documents the **fixed learning rules and their dates** — because 
 | 2026-09-19 to 20 | **Consolidation:** 39 outdated notes deleted, 28 oversized notes reduced to short version + file pointer (446 → 403 notes) | R10 executed consistently for the first time; measurement confirmed: pointerization improves ranking in both baskets, one single marginal hit was lost |
 | 2026-09-20 | **Search fine-tuning measured:** keyword arm 0.85× in the fusion, anchor boost, everyday→domain dictionary (query expansion), chunk overlap removed | Vocabulary gaps (everyday language ↔ domain terms) are the dominant failure mode of search — and fixable with a maintained dictionary: the hardest basket rose from 68.4 % to 89.2 % (Recall@5) |
 | 2026-11-09 | File-based auto-memory indexes silently drop entries past their size limit (newest entries first — they sit alphabetically at the end); countermeasures codified from continuous operation | **R18:** target ~10 % below the limit and measure every session, information-loss-free shortening first (descriptions, dates in titles, series→consolidated reports), router lines instead of full indexes, LLM-free watchdog cron |
+| 2026-12-15 | Server-side gap: notes of any length were accepted — only chunking and the R14/R15 discipline existed; four operational notes had grown to 11k–72k chars | **v1.0.9 note-length guard:** soft warn > 8,000 chars, hard reject > 16,000 (`MEMORY_NOTE_SOFT_CHARS`/`MEMORY_NOTE_MAX_CHARS`, env-tunable), split recipe in the error payload; the four outliers were split into short versions + full-text archives, search ranking re-verified (4/4 rank-1 probes) |
 
 **Meta-lessons from the timeline:**
 

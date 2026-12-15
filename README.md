@@ -42,6 +42,10 @@ You can run several agent sessions at the same time — they all share one memor
 
 Many setups run a file-based "auto-memory" next to this server — always-on index files (such as `MEMORY.md`) with a hard size limit, past which entries are **silently dropped**, usually the newest ones. The countermeasures that proved themselves in continuous operation (target ~10 % below the limit, measured at every session; information-loss-free shortening first; router lines instead of full indexes; an LLM-free watchdog cron) are codified as rule **R18** in [`memory-mcp-knowledge.md`](memory-mcp-knowledge.md), with the full write-up on the [project page](https://www.logies.de/memory-mcp-for-ai-agents.html).
 
+### Server-side note-length guard (v1.0.9)
+
+The same discipline is enforced for the server's own notes: `memory_store` and `memory_update` **soft-warn above 8,000 characters** (`MEMORY_NOTE_SOFT_CHARS`) and **hard-reject above 16,000** (`MEMORY_NOTE_MAX_CHARS`, both env-tunable), returning a split recipe in the error payload. `memory_update` checks only when `content` is set — tag/source-only updates stay allowed. This turns rules R14/R15 from advice into a guardrail.
+
 ## Installation
 
 **Prerequisites:** Linux, Python 3.11+ with `venv`, ~500 MB free disk space (virtual environment plus embedding model). The server is written for Linux, but not limited to it: since everything is one Python file, any AI assistant can read the script and adapt the installation for Windows or macOS.

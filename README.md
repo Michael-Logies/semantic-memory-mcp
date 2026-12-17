@@ -34,6 +34,8 @@ Retrieval quality was tracked throughout development. Recall@5 — the share of 
 
 **[The Memory Server in the Lab](https://www.logies.de/memory-server-research.html)**
 
+**About the benchmark numbers:** All measurements were taken on my own hardware with the software versions named in the linked reports. This server is my own project; comparison products were installed according to their documentation and run with identical tasks. The numbers are date- and version-bound records of what I measured — not timeless claims. This README and the linked reports were written with my AI coding agent (Qwen Code) and fact-checked by me. All data is provided without warranty — corrections and your own measurements are explicitly welcome via [Discussions](https://github.com/Michael-Logies/semantic-memory-mcp/discussions).
+
 ## Working across parallel sessions
 
 You can run several agent sessions at the same time — they all share one memory. Instead of a single "where did I stop?" slot that parallel sessions would overwrite, each session ends its work with a short **checkpoint note** in the memory (topic, what was done, what is open, next step), with the writing agent and model recorded in the `source` field. Asking any window *"Where did we stop on X?"* then finds the answer — even if the work happened in a different window. The convention is part of the agent rules (`memory-mcp-knowledge.md`, R17).

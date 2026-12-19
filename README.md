@@ -122,7 +122,7 @@ Memory comes in two layers in that setup: this server stores the *working memory
 
 ## Status and maintenance
 
-The server has been in daily production use since August 2026 as the memory of a working AI workstation. It is developed and maintained by [Michael Logies](https://github.com/Michael-Logies) in close collaboration with AI coding agents — see the project pages above for how it was built and evaluated. The server is provided **as-is**: bug reports are welcome and handled on a best-effort basis, but there is no formal support.
+The server has been in daily production use since August 2026 as the memory of a working AI workstation. It is developed and maintained by [Michael Logies](https://github.com/Michael-Logies) in close collaboration with AI coding agents — see the project pages above for how it was built and evaluated. The server is provided **as-is**: bug reports are welcome and handled on a best-effort basis, but there is no formal support. Questions belong in [Discussions](https://github.com/Michael-Logies/semantic-memory-mcp/discussions) (Q&A, show-and-tell), bug reports in [Issues](https://github.com/Michael-Logies/semantic-memory-mcp/issues).
 
 ## License
 
